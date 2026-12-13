@@ -28,11 +28,13 @@ function updateClock() {
   const now = new Date();
   let hours = now.getHours();
   const minutes = String(now.getMinutes()).padStart(2, '0');
+  let suffix = '';
 
   if (!use24Hour) {
+    suffix = hours >= 12 ? '\nPM' : '\nAM';
     hours = hours % 12 || 12;
   }
-  document.getElementById('clock').textContent = `${String(hours).padStart(2, '0')}:${minutes}`;
+  document.getElementById('clock').textContent = `${String(hours).padStart(2, '0')}:${minutes}${suffix}`;
 }
 
 updateClock();
@@ -43,6 +45,32 @@ const startMenu = document.getElementById('start-menu');
 
 startBtn.addEventListener('click', () => {
   startMenu.classList.toggle('hidden');
+  const isOpen = !startMenu.classList.contains('hidden');
+  startBtn.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) {
+    document.getElementById('app-search').focus();
+  }
+});
+
+document.addEventListener('click', (event) => {
+  if (!startMenu.contains(event.target) && !startBtn.contains(event.target)) {
+    startMenu.classList.add('hidden');
+    startBtn.setAttribute('aria-expanded', 'false');
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    startMenu.classList.add('hidden');
+    startBtn.setAttribute('aria-expanded', 'false');
+  }
+});
+
+document.getElementById('app-search').addEventListener('input', (event) => {
+  const query = event.target.value.toLowerCase().trim();
+  document.querySelectorAll('#app-list button').forEach((item) => {
+    item.classList.toggle('hidden', !item.textContent.toLowerCase().includes(query));
+  });
 });
 
 function makeDraggable(windowEl) {
@@ -130,6 +158,7 @@ function setupWindow(windowEl, appTriggers, appName) {
     bringToFront(windowEl);
     removeTaskbarBtn();
     startMenu.classList.add('hidden');
+    startBtn.setAttribute('aria-expanded', 'false');
   }
 
   appTriggers.forEach((trigger) => {
@@ -152,7 +181,7 @@ function setupWindow(windowEl, appTriggers, appName) {
 }
 
 const notesWindow = document.getElementById('notes-window');
-const notesLink = document.querySelector('[data-app="notes"]');
+const notesLink = document.querySelector('#app-list [data-app="notes"]');
 const notesIcon = document.querySelector('.desktop-icon[data-app="notes"]');
 const notesTextarea = document.getElementById('notes-textarea');
 
@@ -166,7 +195,7 @@ setupWindow(notesWindow, [notesLink, notesIcon], 'Notes');
 makeDraggable(notesWindow);
 
 const calcWindow = document.getElementById('calculator-window');
-const calcLink = document.querySelector('[data-app="calculator"]');
+const calcLink = document.querySelector('#app-list [data-app="calculator"]');
 const calcIcon = document.querySelector('.desktop-icon[data-app="calculator"]');
 const calcDisplay = document.getElementById('calc-display');
 
@@ -230,6 +259,10 @@ document.querySelectorAll('#calc-buttons button').forEach((btn) => {
 
     if (['+', '-', '*', '/'].includes(val)) {
       if (calcCurrentNumber === '') {
+        if (val === '-' && calcValues.length === 0) {
+          calcCurrentNumber = '-';
+          calcDisplay.value = '-';
+        }
         return;
       }
 
@@ -237,6 +270,9 @@ document.querySelectorAll('#calc-buttons button').forEach((btn) => {
       calcCurrentNumber = '';
       calcDisplay.value += val;
     } else {
+      if (val === '.' && (calcCurrentNumber.includes('.') || calcCurrentNumber === '-')) {
+        return;
+      }
       calcCurrentNumber += val;
       calcDisplay.value += val;
     }
@@ -253,7 +289,7 @@ setupWindow(calcWindow, [calcLink, calcIcon], 'Calculator');
 makeDraggable(calcWindow);
 
 const filesWindow = document.getElementById('files-window');
-const filesLink = document.querySelector('[data-app="files"]');
+const filesLink = document.querySelector('#app-list [data-app="files"]');
 const filesIcon = document.querySelector('.desktop-icon[data-app="files"]');
 const filesList = document.getElementById('files-list');
 const filesBack = document.getElementById('files-back');
@@ -311,7 +347,7 @@ setupWindow(filesWindow, [filesLink, filesIcon], 'Files');
 makeDraggable(filesWindow);
 
 const settingsWindow = document.getElementById('settings-window');
-const settingsLink = document.querySelector('[data-app="settings"]');
+const settingsLink = document.querySelector('#app-list [data-app="settings"]');
 const settingsIcon = document.querySelector('.desktop-icon[data-app="settings"]');
 
 document.getElementById('toggle-dark').addEventListener('change', (e) => {
@@ -322,6 +358,7 @@ document.getElementById('toggle-dark').addEventListener('change', (e) => {
 document.getElementById('toggle-24h').addEventListener('change', (e) => {
   use24Hour = e.target.checked;
   localStorage.setItem('use24Hour', e.target.checked);
+  updateClock();
 });
 
 document.getElementById('toggle-drag').addEventListener('change', (e) => {

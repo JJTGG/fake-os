@@ -4,48 +4,70 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Fake OS</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="taskbar">
-  <button id="start-btn">Start</button>
-  <div id="taskbar-apps"></div>
-  <div id="clock"></div>
-</div>
-
-<div id="desktop">
-  <div class="desktop-icon" data-app="notes">
-    <span class="icon">📝</span>
+<main id="desktop" aria-label="Desktop">
+  <button class="desktop-icon" data-app="notes" type="button" aria-label="Open Notes">
+    <span class="icon notes-icon" aria-hidden="true">📝</span>
     <span class="icon-label">Notes</span>
-  </div>
-  <div class="desktop-icon" data-app="calculator">
-    <span class="icon">🔢</span>
+  </button>
+  <button class="desktop-icon" data-app="calculator" type="button" aria-label="Open Calculator">
+    <span class="icon calculator-icon" aria-hidden="true">▦</span>
     <span class="icon-label">Calculator</span>
-  </div>
-  <div class="desktop-icon" data-app="files">
-    <span class="icon">📁</span>
+  </button>
+  <button class="desktop-icon" data-app="files" type="button" aria-label="Open Files">
+    <span class="icon files-icon" aria-hidden="true">📁</span>
     <span class="icon-label">Files</span>
-  </div>
-  <div class="desktop-icon" data-app="settings">
-    <span class="icon">⚙️</span>
+  </button>
+  <button class="desktop-icon" data-app="settings" type="button" aria-label="Open Settings">
+    <span class="icon settings-icon" aria-hidden="true">⚙</span>
     <span class="icon-label">Settings</span>
-  </div>
-</div>
+  </button>
+</main>
 
-<div id="start-menu" class="hidden">
-  <ul id="app-list">
-    <li data-app="notes">Notes</li>
-    <li data-app="calculator">Calculator</li>
-    <li data-app="files">Files</li>
-    <li data-app="settings">Settings</li>
-  </ul>
-</div>
+<aside id="start-menu" class="hidden" aria-label="Start menu">
+  <div class="start-profile">
+    <span class="profile-avatar">J</span>
+    <span>
+      <strong>Welcome back</strong>
+      <small>Local user</small>
+    </span>
+  </div>
+  <label class="start-search">
+    <span aria-hidden="true">⌕</span>
+    <input id="app-search" type="search" placeholder="Search apps" autocomplete="off">
+  </label>
+  <div class="start-heading">Pinned</div>
+  <div id="app-list">
+    <button data-app="notes" type="button"><span class="app-badge notes-icon">📝</span><span>Notes</span></button>
+    <button data-app="calculator" type="button"><span class="app-badge calculator-icon">▦</span><span>Calculator</span></button>
+    <button data-app="files" type="button"><span class="app-badge files-icon">📁</span><span>Files</span></button>
+    <button data-app="settings" type="button"><span class="app-badge settings-icon">⚙</span><span>Settings</span></button>
+  </div>
+  <button id="start-power" type="button" aria-label="Power"><span aria-hidden="true">⏻</span></button>
+</aside>
+
+<nav id="taskbar" aria-label="Taskbar">
+  <button id="start-btn" type="button" aria-label="Start" aria-expanded="false">
+    <span class="start-logo" aria-hidden="true">◆</span>
+  </button>
+  <div id="taskbar-apps"></div>
+  <div id="system-tray" aria-label="System tray">
+    <span class="tray-status" aria-hidden="true">◢</span>
+    <span class="tray-status" aria-hidden="true">⌁</span>
+  </div>
+  <time id="clock" aria-label="Current time"></time>
+</nav>
 
 <div id="notes-window" class="app-window hidden">
   <div class="window-header">
-    <span>Notes</span>
-    <button class="minimize-btn">_</button>
-    <button class="close-btn">×</button>
+    <span class="window-title"><span class="window-app-icon">📝</span>Notes</span>
+    <div class="window-controls">
+      <button class="minimize-btn" type="button" aria-label="Minimize">─</button>
+      <button class="close-btn" type="button" aria-label="Close">×</button>
+    </div>
   </div>
   <div class="window-body">
     <textarea id="notes-textarea" rows="6" style="width: 100%;"></textarea>
@@ -54,9 +76,11 @@
 
 <div id="calculator-window" class="app-window hidden">
   <div class="window-header">
-    <span>Calculator</span>
-    <button class="minimize-btn">_</button>
-    <button class="close-btn">×</button>
+    <span class="window-title"><span class="window-app-icon">▦</span>Calculator</span>
+    <div class="window-controls">
+      <button class="minimize-btn" type="button" aria-label="Minimize">─</button>
+      <button class="close-btn" type="button" aria-label="Close">×</button>
+    </div>
   </div>
   <div class="window-body">
     <input type="text" id="calc-display" readonly>
@@ -84,9 +108,11 @@
 
 <div id="files-window" class="app-window hidden">
   <div class="window-header">
-    <span>Files</span>
-    <button class="minimize-btn">_</button>
-    <button class="close-btn">×</button>
+    <span class="window-title"><span class="window-app-icon">📁</span>Files</span>
+    <div class="window-controls">
+      <button class="minimize-btn" type="button" aria-label="Minimize">─</button>
+      <button class="close-btn" type="button" aria-label="Close">×</button>
+    </div>
   </div>
   <div class="window-body">
     <button id="files-back" class="hidden">← Back</button>
@@ -96,9 +122,11 @@
 
 <div id="settings-window" class="app-window hidden">
   <div class="window-header">
-    <span>Settings</span>
-    <button class="minimize-btn">_</button>
-    <button class="close-btn">×</button>
+    <span class="window-title"><span class="window-app-icon">⚙</span>Settings</span>
+    <div class="window-controls">
+      <button class="minimize-btn" type="button" aria-label="Minimize">─</button>
+      <button class="close-btn" type="button" aria-label="Close">×</button>
+    </div>
   </div>
   <div class="window-body">
     <label><input type="checkbox" id="toggle-dark"> Dark mode</label><br>
