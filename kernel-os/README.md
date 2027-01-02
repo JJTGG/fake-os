@@ -29,12 +29,13 @@ To run the headless boot-and-shell smoke test:
 make test
 ```
 
-The smoke test uses a disposable disk image and verifies that a saved file survives a QEMU restart.
+The smoke test uses a disposable disk image, verifies keyboard input through PS/2 IRQs, checks that the PIT advances uptime, and confirms that a saved file survives a QEMU restart.
 
 ## Commands
 
 - `help` — show available commands
 - `about` — describe the kernel
+- `uptime` — show elapsed time from the PIT timer
 - `clear` — clear the terminal
 - `echo TEXT` — print text
 - `ls` — list files on the virtual disk
@@ -43,4 +44,4 @@ The smoke test uses a disposable disk image and verifies that a saved file survi
 - `rm NAME` — delete a disk file
 - `halt` — stop the CPU
 
-The kernel uses GRUB's Multiboot v1 handoff, VGA text memory for the virtual display, PS/2 scan codes for keyboard input, polling ATA PIO for its virtual IDE disk, and COM1 serial input/output for automated QEMU testing.
+The kernel uses GRUB's Multiboot v1 handoff and an Interrupt Descriptor Table with remapped PIC IRQs. The PIT provides a 100 Hz timer, and PS/2 keyboard input is queued from its hardware interrupt. The shell idles with `hlt` between input and timer interrupts. VGA text memory drives the virtual display, polling ATA PIO accesses the virtual IDE disk, and COM1 supports automated shell tests.

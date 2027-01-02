@@ -24,12 +24,15 @@ $(BUILD_DIR):
 $(BUILD_DIR)/boot.o: src/boot.S | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/interrupts.o: src/interrupts.S | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/kernel.o: src/kernel.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o linker.ld
+$(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/kernel.o linker.ld
 	$(LD) -m elf_i386 -nostdlib -T linker.ld -z max-page-size=0x1000 \
-		-o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o
+		-o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/kernel.o
 	$(GRUB_FILE) --is-x86-multiboot $@
 
 $(ISO_ROOT)/boot/kernel.elf: $(KERNEL)

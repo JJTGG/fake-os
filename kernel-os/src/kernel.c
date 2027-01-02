@@ -6,6 +6,18 @@ typedef unsigned int u32;
 #define VGA_HEIGHT 25
 #define VGA_MEMORY ((volatile u16 *)0xB8000)
 #define COM1 0x3F8
+#define PIC1_COMMAND 0x20
+#define PIC1_DATA 0x21
+#define PIC2_COMMAND 0xA0
+#define PIC2_DATA 0xA1
+#define PIT_COMMAND 0x43
+#define PIT_CHANNEL0 0x40
+#define PIT_FREQUENCY 1193182
+#define TIMER_HZ 100
+#define IRQ_TIMER_VECTOR 32
+#define IRQ_KEYBOARD_VECTOR 33
+#define IDT_ENTRIES 256
+#define KEYBOARD_BUFFER_SIZE 128
 #define ATA_DATA 0x1F0
 #define ATA_ERROR 0x1F1
 #define ATA_SECTOR_COUNT 0x1F2
@@ -33,6 +45,31 @@ static u32 cursor_y;
 static u8 shift_down;
 static u8 caps_lock;
 static u8 filesystem_ready;
+static volatile u32 timer_ticks;
+static volatile u8 keyboard_buffer[KEYBOARD_BUFFER_SIZE];
+static volatile u8 keyboard_head;
+static volatile u8 keyboard_tail;
+
+typedef struct __attribute__((packed)) {
+    u16 offset_low;
+    u16 selector;
+    u8 reserved;
+    u8 attributes;
+    u16 offset_high;
+} idt_entry;
+
+typedef struct __attribute__((packed)) {
+    u16 limit;
+    u32 base;
+} idt_register;
+
+static idt_entry interrupt_table[IDT_ENTRIES];
+
+extern void irq_timer_stub(void);
+extern void irq_keyboard_stub(void);
+extern void default_interrupt_stub(void);
+void timer_interrupt_handler(void);
+void keyboard_interrupt_handler(void);
 
 typedef struct {
     u8 used;
@@ -68,6 +105,94 @@ static inline u16 inw(u16 port) {
     u16 value;
     __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port));
     return value;
+}
+
+static void io_wait(void) {
+    outb(0x80, 0);
+}
+
+void timer_interrupt_handler(void) {
+    timer_ticks++;
+    outb(PIC1_COMMAND, 0x20);
+}
+
+void keyboard_interrupt_handler(void) {
+    u8 scan_code = inb(0x60);
+    u8 next = (u8)((keyboard_head + 1) & (KEYBOARD_BUFFER_SIZE - 1));
+    if (next != keyboard_tail) {
+        keyboard_buffer[keyboard_head] = scan_code;
+        keyboard_head = next;
+    }
+    outb(PIC1_COMMAND, 0x20);
+}
+
+static void idt_set_gate(u8 vector, void (*handler)(void), u16 code_selector) {
+    u32 address = (u32)handler;
+    interrupt_table[vector].offset_low = (u16)address;
+    interrupt_table[vector].selector = code_selector;
+    interrupt_table[vector].reserved = 0;
+    interrupt_table[vector].attributes = 0x8E;
+    interrupt_table[vector].offset_high = (u16)(address >> 16);
+}
+
+static void interrupt_table_init(void) {
+    u16 code_selector;
+    __asm__ volatile ("mov %%cs, %0" : "=r"(code_selector));
+
+    for (u32 vector = 0; vector < IDT_ENTRIES; vector++) {
+        idt_set_gate((u8)vector, default_interrupt_stub, code_selector);
+    }
+    idt_set_gate(IRQ_TIMER_VECTOR, irq_timer_stub, code_selector);
+    idt_set_gate(IRQ_KEYBOARD_VECTOR, irq_keyboard_stub, code_selector);
+
+    idt_register idtr = {
+        .limit = sizeof(interrupt_table) - 1,
+        .base = (u32)interrupt_table
+    };
+    __asm__ volatile ("lidt %0" : : "m"(idtr));
+}
+
+static void pic_init(void) {
+    outb(PIC1_COMMAND, 0x11);
+    io_wait();
+    outb(PIC2_COMMAND, 0x11);
+    io_wait();
+    outb(PIC1_DATA, IRQ_TIMER_VECTOR);
+    io_wait();
+    outb(PIC2_DATA, 40);
+    io_wait();
+    outb(PIC1_DATA, 0x04);
+    io_wait();
+    outb(PIC2_DATA, 0x02);
+    io_wait();
+    outb(PIC1_DATA, 0x01);
+    io_wait();
+    outb(PIC2_DATA, 0x01);
+    io_wait();
+
+    outb(PIC1_DATA, 0xFC);
+    outb(PIC2_DATA, 0xFF);
+}
+
+static void pit_init(void) {
+    u16 divisor = (u16)(PIT_FREQUENCY / TIMER_HZ);
+    outb(PIT_COMMAND, 0x36);
+    outb(PIT_CHANNEL0, (u8)divisor);
+    outb(PIT_CHANNEL0, (u8)(divisor >> 8));
+}
+
+static void interrupts_init(void) {
+    interrupt_table_init();
+    pic_init();
+    pit_init();
+    __asm__ volatile ("sti");
+}
+
+static int keyboard_pop(u8 *scan_code) {
+    if (keyboard_tail == keyboard_head) return 0;
+    *scan_code = keyboard_buffer[keyboard_tail];
+    keyboard_tail = (u8)((keyboard_tail + 1) & (KEYBOARD_BUFFER_SIZE - 1));
+    return 1;
 }
 
 static void ata_delay(void) {
@@ -283,8 +408,11 @@ static char keyboard_getchar(void) {
             return character;
         }
 
-        if ((inb(0x64) & 0x01) == 0) continue;
-        u8 scan_code = inb(0x60);
+        u8 scan_code;
+        if (!keyboard_pop(&scan_code)) {
+            __asm__ volatile ("hlt");
+            continue;
+        }
 
         if (scan_code == 0x2A || scan_code == 0x36) {
             shift_down = 1;
@@ -558,10 +686,14 @@ static void execute_command(char *line) {
     }
 
     if (text_equal(line, "help")) {
-        print("Commands: help, about, clear, echo, ls, write, cat, rm, halt\n");
+        print("Commands: help, about, uptime, clear, echo, ls, write, cat, rm, halt\n");
     } else if (text_equal(line, "about")) {
         print("Tiny OS: a small 32-bit x86 kernel running in protected mode.\n");
         print("Files use TinyFS on the virtual IDE disk and persist across reboots.\n");
+    } else if (text_equal(line, "uptime")) {
+        print("Uptime: ");
+        print_u32(timer_ticks / TIMER_HZ);
+        print(" seconds\n");
     } else if (text_equal(line, "clear")) {
         terminal_clear();
     } else if (text_equal(line, "echo")) {
@@ -632,7 +764,9 @@ void kernel_main(u32 multiboot_magic, u32 multiboot_info) {
     } else {
         print("Storage unavailable. Attach a blank or TinyFS IDE disk.\n");
     }
-    print("Keyboard: PS/2. Test console: serial COM1.\n");
+    interrupts_init();
+    print("Interrupts: PIT timer and PS/2 keyboard enabled.\n");
+    print("Test console: serial COM1.\n");
     print("Type help to see what this kernel can do.\n\n");
     shell();
 }
