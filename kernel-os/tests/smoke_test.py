@@ -144,7 +144,11 @@ def main():
                 raise RuntimeError("PS/2 keyboard input did not execute a shell command.")
 
             help_output = run_command(process, "help")
-            if b"Commands: help" not in help_output or b"uptime" not in help_output:
+            if (
+                b"Commands: help" not in help_output
+                or b"uptime" not in help_output
+                or b"memtest" not in help_output
+            ):
                 raise RuntimeError("The help command did not print the command list.")
 
             time.sleep(1.05)
@@ -152,6 +156,24 @@ def main():
             uptime_match = re.search(rb"Uptime: (\d+) seconds", uptime_output)
             if not uptime_match or int(uptime_match.group(1)) < 1:
                 raise RuntimeError("The PIT timer did not advance system uptime.")
+
+            memory_output = run_command(process, "mem")
+            if (
+                b"Managed physical memory:" not in memory_output
+                or b"Free physical memory:" not in memory_output
+            ):
+                raise RuntimeError("The memory command did not report allocator state.")
+            free_before = re.search(rb"Free physical memory: (\d+) KiB", memory_output)
+            if not free_before:
+                raise RuntimeError("Could not read the initial free-memory count.")
+
+            memory_test_output = run_command(process, "memtest")
+            if b"Memory allocator test passed" not in memory_test_output:
+                raise RuntimeError("The physical frame allocator test failed.")
+            memory_after = run_command(process, "mem")
+            free_after = re.search(rb"Free physical memory: (\d+) KiB", memory_after)
+            if not free_after or free_after.group(1) != free_before.group(1):
+                raise RuntimeError("The allocator test leaked physical frames.")
 
             run_command(process, "write memo.txt hello from disk")
             cat_output = run_command(process, "cat memo.txt")
@@ -183,7 +205,7 @@ def main():
             if b"File not found." not in missing_output:
                 raise RuntimeError("The rm command did not remove the disk file.")
 
-            print("QEMU smoke test passed: IRQ keyboard, PIT timer, shell, and persistent disk.")
+            print("QEMU smoke test passed: IRQ keyboard, PIT timer, frame allocator, shell, and persistent disk.")
         finally:
             if monitor:
                 monitor.close()

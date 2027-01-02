@@ -1,6 +1,7 @@
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
+typedef unsigned long long u64;
 
 #define VGA_WIDTH 80
 #define VGA_HEIGHT 25
@@ -18,6 +19,14 @@ typedef unsigned int u32;
 #define IRQ_KEYBOARD_VECTOR 33
 #define IDT_ENTRIES 256
 #define KEYBOARD_BUFFER_SIZE 128
+#define PAGE_SHIFT 12
+#define PAGE_SIZE (1u << PAGE_SHIFT)
+#define FIRST_ALLOCATABLE_FRAME (0x100000u >> PAGE_SHIFT)
+#define MAX_PHYSICAL_FRAMES (1u << 20)
+#define FRAME_BITMAP_WORDS (MAX_PHYSICAL_FRAMES / 32)
+#define MULTIBOOT_INFO_MEMORY_MAP (1u << 6)
+#define MULTIBOOT_INFO_MODULES (1u << 3)
+#define MULTIBOOT_INFO_COMMAND_LINE (1u << 2)
 #define ATA_DATA 0x1F0
 #define ATA_ERROR 0x1F1
 #define ATA_SECTOR_COUNT 0x1F2
@@ -49,6 +58,38 @@ static volatile u32 timer_ticks;
 static volatile u8 keyboard_buffer[KEYBOARD_BUFFER_SIZE];
 static volatile u8 keyboard_head;
 static volatile u8 keyboard_tail;
+static u32 frame_bitmap[FRAME_BITMAP_WORDS];
+static u32 managed_frame_bitmap[FRAME_BITMAP_WORDS];
+static u32 managed_frame_count;
+static u32 free_frame_count;
+static u8 memory_manager_ready;
+
+typedef struct __attribute__((packed)) {
+    u32 flags;
+    u32 mem_lower;
+    u32 mem_upper;
+    u32 boot_device;
+    u32 command_line;
+    u32 module_count;
+    u32 modules_address;
+    u32 symbols[4];
+    u32 memory_map_length;
+    u32 memory_map_address;
+} multiboot_info;
+
+typedef struct __attribute__((packed)) {
+    u32 size;
+    u64 address;
+    u64 length;
+    u32 type;
+} multiboot_memory_entry;
+
+typedef struct __attribute__((packed)) {
+    u32 start;
+    u32 end;
+    u32 command_line;
+    u32 reserved;
+} multiboot_module;
 
 typedef struct __attribute__((packed)) {
     u16 offset_low;
@@ -86,6 +127,8 @@ typedef struct __attribute__((packed)) {
 
 static ram_file files[MAX_FILES];
 static const u8 filesystem_magic[8] = { 'T', 'I', 'N', 'Y', 'F', 'S', '0', '1' };
+extern u8 kernel_start;
+extern u8 kernel_end;
 
 static inline void outb(u16 port, u8 value) {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -105,6 +148,172 @@ static inline u16 inw(u16 port) {
     u16 value;
     __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port));
     return value;
+}
+
+static int bitmap_test(const u32 *bitmap, u32 frame) {
+    return (bitmap[frame / 32] & (1u << (frame % 32))) != 0;
+}
+
+static void bitmap_set(u32 *bitmap, u32 frame) {
+    bitmap[frame / 32] |= 1u << (frame % 32);
+}
+
+static void bitmap_clear(u32 *bitmap, u32 frame) {
+    bitmap[frame / 32] &= ~(1u << (frame % 32));
+}
+
+static void memory_add_available_region(u64 start, u64 length) {
+    const u64 address_limit = 0x100000000ULL;
+    u64 end = start + length;
+    if (end < start || end > address_limit) end = address_limit;
+    if (start >= address_limit || end <= start) return;
+
+    u32 first_frame = (u32)((start + PAGE_SIZE - 1) >> PAGE_SHIFT);
+    u32 last_frame = (u32)(end >> PAGE_SHIFT);
+    if (last_frame > MAX_PHYSICAL_FRAMES) last_frame = MAX_PHYSICAL_FRAMES;
+    for (u32 frame = first_frame; frame < last_frame; frame++) {
+        if (bitmap_test(frame_bitmap, frame)) {
+            bitmap_clear(frame_bitmap, frame);
+            bitmap_set(managed_frame_bitmap, frame);
+            managed_frame_count++;
+            free_frame_count++;
+        }
+    }
+}
+
+static void memory_reserve_region(u64 start, u64 length) {
+    const u64 address_limit = 0x100000000ULL;
+    u64 end = start + length;
+    if (end < start || end > address_limit) end = address_limit;
+    if (start >= address_limit || end <= start) return;
+
+    u32 first_frame = (u32)(start >> PAGE_SHIFT);
+    u32 last_frame = (u32)((end + PAGE_SIZE - 1) >> PAGE_SHIFT);
+    if (last_frame > MAX_PHYSICAL_FRAMES) last_frame = MAX_PHYSICAL_FRAMES;
+    for (u32 frame = first_frame; frame < last_frame; frame++) {
+        if (bitmap_test(managed_frame_bitmap, frame)) {
+            bitmap_set(frame_bitmap, frame);
+            bitmap_clear(managed_frame_bitmap, frame);
+            managed_frame_count--;
+            free_frame_count--;
+        }
+    }
+}
+
+static int memory_manager_init(u32 info_address) {
+    for (u32 index = 0; index < FRAME_BITMAP_WORDS; index++) {
+        frame_bitmap[index] = 0xFFFFFFFF;
+        managed_frame_bitmap[index] = 0;
+    }
+    managed_frame_count = 0;
+    free_frame_count = 0;
+    memory_manager_ready = 0;
+
+    if (info_address == 0 ||
+        info_address > 0xFFFFFFFFu - sizeof(multiboot_info)) {
+        return 0;
+    }
+    const multiboot_info *info = (const multiboot_info *)info_address;
+    if ((info->flags & MULTIBOOT_INFO_MEMORY_MAP) == 0 ||
+        info->memory_map_address == 0 ||
+        info->memory_map_length == 0 ||
+        info->memory_map_length > 1024 * 1024 ||
+        info->memory_map_length > 0xFFFFFFFFu - info->memory_map_address) {
+        return 0;
+    }
+
+    u32 cursor = info->memory_map_address;
+    u32 remaining = info->memory_map_length;
+    while (remaining > 0) {
+        if (remaining < sizeof(u32)) return 0;
+        const multiboot_memory_entry *entry =
+            (const multiboot_memory_entry *)cursor;
+        if (entry->size < sizeof(multiboot_memory_entry) - sizeof(u32) ||
+            entry->size > remaining - sizeof(u32)) {
+            return 0;
+        }
+        if (entry->type == 1) {
+            memory_add_available_region(entry->address, entry->length);
+        }
+
+        u32 entry_length = entry->size + sizeof(u32);
+        cursor += entry_length;
+        remaining -= entry_length;
+    }
+
+    memory_reserve_region(0, 0x100000);
+    memory_reserve_region((u32)&kernel_start,
+        (u32)&kernel_end - (u32)&kernel_start);
+    memory_reserve_region(info_address, sizeof(multiboot_info));
+    memory_reserve_region(info->memory_map_address, info->memory_map_length);
+
+    if (info->flags & MULTIBOOT_INFO_COMMAND_LINE) {
+        if (info->command_line == 0) return 0;
+        u32 length = 0;
+        const char *command_line = (const char *)info->command_line;
+        while (length < 4096 && command_line[length]) length++;
+        memory_reserve_region(info->command_line, length + (length < 4096));
+    }
+
+    if (info->flags & MULTIBOOT_INFO_MODULES) {
+        if (info->module_count > 4096 ||
+            (info->module_count > 0 && info->modules_address == 0) ||
+            info->module_count >
+                (0xFFFFFFFFu - info->modules_address) / sizeof(multiboot_module)) {
+            return 0;
+        }
+        memory_reserve_region(
+            info->modules_address,
+            info->module_count * sizeof(multiboot_module)
+        );
+        const multiboot_module *modules =
+            (const multiboot_module *)info->modules_address;
+        for (u32 index = 0; index < info->module_count; index++) {
+            if (modules[index].end > modules[index].start) {
+                memory_reserve_region(
+                    modules[index].start,
+                    modules[index].end - modules[index].start
+                );
+            }
+        }
+    }
+
+    if (managed_frame_count == 0) return 0;
+    memory_manager_ready = 1;
+    return 1;
+}
+
+static u32 allocate_frame(void) {
+    if (!memory_manager_ready || free_frame_count == 0) return 0;
+    for (u32 frame = FIRST_ALLOCATABLE_FRAME;
+         frame < MAX_PHYSICAL_FRAMES;
+         frame++) {
+        if (!bitmap_test(frame_bitmap, frame) &&
+            bitmap_test(managed_frame_bitmap, frame)) {
+            bitmap_set(frame_bitmap, frame);
+            free_frame_count--;
+            return frame << PAGE_SHIFT;
+        }
+    }
+    return 0;
+}
+
+static int release_frame(u32 address) {
+    if (!memory_manager_ready || address < 0x100000 ||
+        (address & (PAGE_SIZE - 1)) != 0) {
+        return 0;
+    }
+
+    u32 frame = address >> PAGE_SHIFT;
+    if (frame >= MAX_PHYSICAL_FRAMES ||
+        !bitmap_test(managed_frame_bitmap, frame) ||
+        !bitmap_test(frame_bitmap, frame)) {
+        return 0;
+    }
+
+    bitmap_clear(frame_bitmap, frame);
+    free_frame_count++;
+    return 1;
 }
 
 static void io_wait(void) {
@@ -348,6 +557,53 @@ static void print_u32(u32 value) {
     } while (value > 0);
 
     while (count > 0) terminal_put(digits[--count]);
+}
+
+static void print_memory_info(void) {
+    if (!memory_manager_ready) {
+        print("Physical memory allocator unavailable.\n");
+        return;
+    }
+
+    print("Managed physical memory: ");
+    print_u32(managed_frame_count * (PAGE_SIZE / 1024));
+    print(" KiB\nFree physical memory: ");
+    print_u32(free_frame_count * (PAGE_SIZE / 1024));
+    print(" KiB\n");
+}
+
+static void test_memory_allocator(void) {
+    if (!memory_manager_ready) {
+        print("Physical memory allocator unavailable.\n");
+        return;
+    }
+
+    u32 free_before = free_frame_count;
+    u32 first = allocate_frame();
+    u32 second = allocate_frame();
+    if (first == 0 || second == 0 || first == second) {
+        if (first != 0) release_frame(first);
+        if (second != 0 && second != first) release_frame(second);
+        print("Memory allocator test failed: could not allocate distinct frames.\n");
+        return;
+    }
+
+    volatile u32 *first_frame = (volatile u32 *)first;
+    volatile u32 *second_frame = (volatile u32 *)second;
+    first_frame[0] = 0x13579BDF;
+    first_frame[(PAGE_SIZE / sizeof(u32)) - 1] = 0x2468ACE0;
+    second_frame[0] = 0xA5A55A5A;
+    int data_ok = first_frame[0] == 0x13579BDF &&
+        first_frame[(PAGE_SIZE / sizeof(u32)) - 1] == 0x2468ACE0 &&
+        second_frame[0] == 0xA5A55A5A;
+    int second_released = release_frame(second);
+    int first_released = release_frame(first);
+    int released = second_released && first_released;
+    if (!data_ok || !released || free_frame_count != free_before) {
+        print("Memory allocator test failed: frame data or release check failed.\n");
+        return;
+    }
+    print("Memory allocator test passed: distinct frames allocated, written, and freed.\n");
 }
 
 static u32 text_length(const char *text) {
@@ -686,7 +942,7 @@ static void execute_command(char *line) {
     }
 
     if (text_equal(line, "help")) {
-        print("Commands: help, about, uptime, clear, echo, ls, write, cat, rm, halt\n");
+        print("Commands: help, about, uptime, mem, memtest, clear, echo, ls, write, cat, rm, halt\n");
     } else if (text_equal(line, "about")) {
         print("Tiny OS: a small 32-bit x86 kernel running in protected mode.\n");
         print("Files use TinyFS on the virtual IDE disk and persist across reboots.\n");
@@ -694,6 +950,10 @@ static void execute_command(char *line) {
         print("Uptime: ");
         print_u32(timer_ticks / TIMER_HZ);
         print(" seconds\n");
+    } else if (text_equal(line, "mem")) {
+        print_memory_info();
+    } else if (text_equal(line, "memtest")) {
+        test_memory_allocator();
     } else if (text_equal(line, "clear")) {
         terminal_clear();
     } else if (text_equal(line, "echo")) {
@@ -749,7 +1009,6 @@ static void shell(void) {
 }
 
 void kernel_main(u32 multiboot_magic, u32 multiboot_info) {
-    (void)multiboot_info;
     serial_init();
     terminal_clear();
 
@@ -759,6 +1018,11 @@ void kernel_main(u32 multiboot_magic, u32 multiboot_info) {
     }
 
     print("Tiny OS booted.\n");
+    if (memory_manager_init(multiboot_info)) {
+        print("Memory: Multiboot physical page allocator ready.\n");
+    } else {
+        print("Memory: Multiboot memory map unavailable; allocator disabled.\n");
+    }
     if (filesystem_mount()) {
         print("Storage: TinyFS mounted on the virtual IDE disk.\n");
     } else {
