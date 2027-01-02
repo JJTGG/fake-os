@@ -73,6 +73,54 @@ document.getElementById('app-search').addEventListener('input', (event) => {
   });
 });
 
+const installButton = document.getElementById('install-app');
+const systemStatus = document.getElementById('system-status');
+let installPrompt = null;
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  installButton.classList.remove('hidden');
+});
+
+installButton.addEventListener('click', async () => {
+  if (!installPrompt) return;
+
+  installButton.disabled = true;
+  try {
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    installButton.classList.add('hidden');
+  } catch (error) {
+    systemStatus.textContent = 'Install unavailable';
+    console.error('App installation failed:', error);
+  } finally {
+    installButton.disabled = false;
+  }
+});
+
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  installButton.classList.add('hidden');
+  systemStatus.textContent = 'Installed';
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      systemStatus.textContent = 'Offline ready';
+      systemStatus.title = 'This desktop is available offline';
+    })
+    .catch((error) => {
+      systemStatus.textContent = 'Offline unavailable';
+      console.error('Service worker registration failed:', error);
+    });
+} else {
+  systemStatus.textContent = 'Offline unsupported';
+}
+
 function makeDraggable(windowEl) {
   const header = windowEl.querySelector('.window-header');
   let offsetX = 0;
@@ -291,58 +339,6 @@ makeDraggable(calcWindow);
 const filesWindow = document.getElementById('files-window');
 const filesLink = document.querySelector('#app-list [data-app="files"]');
 const filesIcon = document.querySelector('.desktop-icon[data-app="files"]');
-const filesList = document.getElementById('files-list');
-const filesBack = document.getElementById('files-back');
-
-const fileSystem = {
-  name: 'root',
-  children: [
-    { name: 'Documents', children: [
-      { name: 'resume.txt' },
-      { name: 'notes.txt' }
-    ]},
-    { name: 'Pictures', children: [
-      { name: 'photo1.png' },
-      { name: 'photo2.png' }
-    ]},
-    { name: 'readme.md' }
-  ]
-};
-
-let currentPath = [fileSystem];
-
-function renderFiles() {
-  const current = currentPath[currentPath.length - 1];
-  filesList.innerHTML = '';
-  current.children.forEach((item) => {
-    const li = document.createElement('li');
-    li.textContent = item.children ? `📁 ${item.name}` : `📄 ${item.name}`;
-    if (item.children) {
-      li.addEventListener('click', () => {
-        currentPath.push(item);
-        renderFiles();
-      });
-    }
-    filesList.appendChild(li);
-  });
-  filesBack.classList.toggle('hidden', currentPath.length === 1);
-}
-
-filesLink.addEventListener('click', () => {
-  currentPath = [fileSystem];
-  renderFiles();
-});
-
-filesIcon.addEventListener('click', () => {
-  currentPath = [fileSystem];
-  renderFiles();
-});
-
-filesBack.addEventListener('click', () => {
-  currentPath.pop();
-  renderFiles();
-});
-
 setupWindow(filesWindow, [filesLink, filesIcon], 'Files');
 makeDraggable(filesWindow);
 

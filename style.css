@@ -392,6 +392,14 @@ body::after {
   animation: window-open 140ms ease-out;
 }
 
+#files-window {
+  width: min(560px, calc(100vw - 32px));
+}
+
+#notes-window {
+  width: min(420px, calc(100vw - 32px));
+}
+
 @keyframes window-open {
   from { opacity: 0; transform: scale(0.97) translateY(6px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
@@ -528,22 +536,252 @@ body::after {
 #files-list {
   list-style: none;
   min-height: 180px;
+  max-height: min(46vh, 360px);
+  overflow: auto;
+  border: 1px solid rgba(102, 106, 137, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.36);
 }
 
 #files-list li {
-  padding: 9px 10px;
-  cursor: pointer;
-  border-radius: 6px;
+  list-style: none;
 }
 
-#files-list li:hover {
-  background: rgba(124, 111, 231, 0.1);
+.files-toolbar,
+.files-location,
+.files-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.files-toolbar {
+  margin-bottom: 10px;
+}
+
+.files-toolbar button,
+.files-actions button {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(102, 106, 137, 0.12);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  cursor: pointer;
+}
+
+.files-toolbar button:hover,
+.files-actions button:not(:disabled):hover {
+  background: rgba(124, 111, 231, 0.12);
+}
+
+.files-actions button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+
+.files-location {
+  min-height: 36px;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-entry {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.file-entry:hover {
+  background: rgba(124, 111, 231, 0.08);
+}
+
+.file-entry.selected {
+  background: rgba(124, 111, 231, 0.18);
+  outline: 1px solid rgba(124, 111, 231, 0.28);
+}
+
+.file-entry-icon {
+  width: 22px;
+  color: var(--accent-strong);
+  text-align: center;
+}
+
+.file-entry-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-entry-detail {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.files-actions {
+  min-height: 38px;
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+
+#files-status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+#files-status.error {
+  color: #b42335;
+}
+
+#install-app {
+  border: 1px solid rgba(102, 106, 137, 0.16);
+  border-radius: 7px;
+  padding: 5px 9px;
+  background: rgba(255, 255, 255, 0.6);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#install-app:hover {
+  background: rgba(124, 111, 231, 0.14);
+}
+
+#system-status {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+#file-editor,
+#entry-name-dialog {
+  width: min(620px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100vh - 40px);
+  margin: auto;
+  padding: 18px;
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+#file-editor::backdrop,
+#entry-name-dialog::backdrop {
+  background: rgba(19, 20, 42, 0.48);
+  backdrop-filter: blur(3px);
+}
+
+#file-editor-form,
+#entry-name-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-heading,
+.editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.editor-heading {
+  margin-bottom: 6px;
+}
+
+.editor-heading strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-heading button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.editor-heading button:hover {
+  background: rgba(124, 111, 231, 0.12);
+}
+
+#file-editor-form label,
+#entry-name-form label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#file-editor-name,
+#file-editor-content,
+#entry-name-input {
+  width: 100%;
+  border: 1px solid rgba(102, 106, 137, 0.16);
+  border-radius: 7px;
+  padding: 9px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--text);
+  font: inherit;
+}
+
+#file-editor-content {
+  min-height: min(44vh, 360px);
+  resize: vertical;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+#entry-name-dialog {
+  width: min(420px, calc(100vw - 28px));
+}
+
+.editor-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.editor-actions button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(102, 106, 137, 0.15);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.72);
+  color: inherit;
+  cursor: pointer;
+}
+
+#file-editor-save {
+  background: var(--accent);
+  color: #fff;
+  border-color: transparent;
 }
 
 #files-back {
-  height: 34px;
-  padding: 0 10px;
-  margin-bottom: 8px;
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(124, 111, 231, 0.1);
+  color: inherit;
+  cursor: pointer;
 }
 
 #settings-window .window-body label {
@@ -595,6 +833,28 @@ body.dark-mode #calc-clear,
 body.dark-mode #files-back {
   background: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 255, 255, 0.06);
+}
+
+body.dark-mode .files-toolbar button,
+body.dark-mode .files-actions button:not(:disabled),
+body.dark-mode .file-entry,
+body.dark-mode #file-editor-name,
+body.dark-mode #file-editor-content {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+body.dark-mode #files-list {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+body.dark-mode .file-entry:hover,
+body.dark-mode .file-entry.selected {
+  background: rgba(150, 140, 255, 0.2);
+}
+
+body.dark-mode #files-status.error {
+  color: #ff9aab;
 }
 
 body.dark-mode .window-header {

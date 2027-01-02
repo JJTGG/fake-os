@@ -1,0 +1,30 @@
+{
+  "name": "Fake OS Desktop",
+  "short_name": "Fake OS",
+  "description": "A lightweight desktop environment that runs in your browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#24264c",
+  "theme_color": "#24264c",
+  "icons": [
+    {
+      "src": "./icons/desktop-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/desktop-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/desktop.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
