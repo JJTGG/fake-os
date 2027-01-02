@@ -1,0 +1,3 @@
+build/
+__pycache__/
+kernel-os/tiny-os.img

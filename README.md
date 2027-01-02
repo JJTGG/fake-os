@@ -39,3 +39,7 @@ Vanilla HTML, CSS, and JavaScript. No build tools, no dependencies.
 ## Running locally
 
 Clone the repo and open `index.html` in a browser — no build step required.
+
+## Experimental kernel
+
+The separate desktop hobby-kernel experiment lives in [`kernel-os/`](kernel-os/README.md). It boots in QEMU and is independent of this browser desktop.
