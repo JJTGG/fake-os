@@ -2,7 +2,7 @@
 
 A minimal 32-bit x86 hobby operating system. It boots through GRUB in QEMU, writes to VGA text mode, accepts PS/2 keyboard input, and includes a small command shell with a disk-backed file system.
 
-This is a learning kernel, not a general-purpose OS. It has a basic 4 KiB physical page-frame allocator, but no virtual-memory paging yet. Its tiny fixed-size TinyFS is designed for this project and is not compatible with host file systems. It supports up to 8 files of 511 bytes each. It targets desktop/laptop emulation in QEMU; it does not target phones or physical hardware yet.
+This is a learning kernel, not a general-purpose OS. It has a basic 4 KiB physical page-frame allocator and identity-maps the 32-bit address space, but does not yet isolate processes or provide a general-purpose heap. Its tiny fixed-size TinyFS is designed for this project and is not compatible with host file systems. It supports up to 8 files of 511 bytes each. It targets desktop/laptop emulation in QEMU; it does not target phones or physical hardware yet.
 
 ## Requirements
 
@@ -38,6 +38,7 @@ The smoke test uses a disposable disk image, verifies keyboard input through PS/
 - `uptime` — show elapsed time from the PIT timer
 - `mem` — show managed and free physical memory
 - `memtest` — allocate, write, and free two physical frames
+- `paging` — report the kernel's identity paging status
 - `clear` — clear the terminal
 - `echo TEXT` — print text
 - `ls` — list files on the virtual disk
@@ -46,4 +47,4 @@ The smoke test uses a disposable disk image, verifies keyboard input through PS/
 - `rm NAME` — delete a disk file
 - `halt` — stop the CPU
 
-The kernel uses GRUB's Multiboot v1 handoff, its memory map to initialize a 4 KiB physical frame allocator below 4 GiB, and reserves low memory, the kernel image, boot metadata, and modules. This is physical allocation only; there is no paging or general heap yet. An Interrupt Descriptor Table with remapped PIC IRQs handles the PIT's 100 Hz timer and queued PS/2 keyboard input. The shell idles with `hlt` between input and timer interrupts. VGA text memory drives the virtual display, polling ATA PIO accesses the virtual IDE disk, and COM1 supports automated shell tests.
+The kernel uses GRUB's Multiboot v1 handoff, its memory map to initialize a 4 KiB physical frame allocator below 4 GiB, and reserves low memory, the kernel image, boot metadata, and modules. It allocates page tables for a supervisor-only identity map of the 32-bit address space; this is not process isolation and no general heap is available yet. An Interrupt Descriptor Table with remapped PIC IRQs handles the PIT's 100 Hz timer and queued PS/2 keyboard input. The shell idles with `hlt` between input and timer interrupts. VGA text memory drives the virtual display, polling ATA PIO accesses the virtual IDE disk, and COM1 supports automated shell tests.

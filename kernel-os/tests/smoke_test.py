@@ -106,6 +106,8 @@ def start_qemu(qemu, iso, disk, monitor_path):
             raise RuntimeError("Kernel prompt appeared without the expected boot message.")
         if b"TinyFS mounted" not in boot_output:
             raise RuntimeError(f"TinyFS did not mount:\n{boot_output.decode(errors='replace')}")
+        if b"4 GiB identity map enabled" not in boot_output:
+            raise RuntimeError(f"Paging did not initialize:\n{boot_output.decode(errors='replace')}")
         if b"PS/2 keyboard enabled" not in boot_output:
             raise RuntimeError(f"Interrupts did not initialize:\n{boot_output.decode(errors='replace')}")
     except Exception:
@@ -148,8 +150,13 @@ def main():
                 b"Commands: help" not in help_output
                 or b"uptime" not in help_output
                 or b"memtest" not in help_output
+                or b"paging" not in help_output
             ):
                 raise RuntimeError("The help command did not print the command list.")
+
+            paging_output = run_command(process, "paging")
+            if b"Identity paging is active for 4 GiB" not in paging_output:
+                raise RuntimeError("The paging command did not report active identity paging.")
 
             time.sleep(1.05)
             uptime_output = run_command(process, "uptime")

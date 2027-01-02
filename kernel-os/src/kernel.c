@@ -21,6 +21,8 @@ typedef unsigned long long u64;
 #define KEYBOARD_BUFFER_SIZE 128
 #define PAGE_SHIFT 12
 #define PAGE_SIZE (1u << PAGE_SHIFT)
+#define PAGE_DIRECTORY_ENTRIES 1024
+#define PAGE_TABLE_ENTRIES 1024
 #define FIRST_ALLOCATABLE_FRAME (0x100000u >> PAGE_SHIFT)
 #define MAX_PHYSICAL_FRAMES (1u << 20)
 #define FRAME_BITMAP_WORDS (MAX_PHYSICAL_FRAMES / 32)
@@ -63,6 +65,9 @@ static u32 managed_frame_bitmap[FRAME_BITMAP_WORDS];
 static u32 managed_frame_count;
 static u32 free_frame_count;
 static u8 memory_manager_ready;
+static u8 paging_enabled;
+static u32 page_directory[PAGE_DIRECTORY_ENTRIES] __attribute__((aligned(PAGE_SIZE)));
+static u32 page_table_frames[PAGE_DIRECTORY_ENTRIES];
 
 typedef struct __attribute__((packed)) {
     u32 flags;
@@ -313,6 +318,42 @@ static int release_frame(u32 address) {
 
     bitmap_clear(frame_bitmap, frame);
     free_frame_count++;
+    return 1;
+}
+
+static int paging_init(void) {
+    if (!memory_manager_ready || free_frame_count < PAGE_DIRECTORY_ENTRIES) {
+        return 0;
+    }
+
+    for (u32 directory_index = 0;
+         directory_index < PAGE_DIRECTORY_ENTRIES;
+         directory_index++) {
+        u32 table_address = allocate_frame();
+        if (table_address == 0) {
+            for (u32 rollback = 0; rollback < directory_index; rollback++) {
+                release_frame(page_table_frames[rollback]);
+                page_table_frames[rollback] = 0;
+            }
+            return 0;
+        }
+
+        page_table_frames[directory_index] = table_address;
+        u32 *page_table = (u32 *)table_address;
+        for (u32 table_index = 0; table_index < PAGE_TABLE_ENTRIES; table_index++) {
+            u32 frame = directory_index * PAGE_TABLE_ENTRIES + table_index;
+            page_table[table_index] = (frame << PAGE_SHIFT) | 0x03;
+        }
+        page_directory[directory_index] = table_address | 0x03;
+    }
+
+    u32 directory_address = (u32)page_directory;
+    u32 cr0;
+    __asm__ volatile ("mov %0, %%cr3" : : "r"(directory_address) : "memory");
+    __asm__ volatile ("mov %%cr0, %0" : "=r"(cr0));
+    cr0 |= 0x80000000;
+    __asm__ volatile ("mov %0, %%cr0" : : "r"(cr0) : "memory");
+    paging_enabled = 1;
     return 1;
 }
 
@@ -570,6 +611,14 @@ static void print_memory_info(void) {
     print(" KiB\nFree physical memory: ");
     print_u32(free_frame_count * (PAGE_SIZE / 1024));
     print(" KiB\n");
+}
+
+static void print_paging_info(void) {
+    if (!paging_enabled) {
+        print("Paging unavailable.\n");
+        return;
+    }
+    print("Identity paging is active for 4 GiB; memory is supervisor-only without process isolation.\n");
 }
 
 static void test_memory_allocator(void) {
@@ -942,7 +991,7 @@ static void execute_command(char *line) {
     }
 
     if (text_equal(line, "help")) {
-        print("Commands: help, about, uptime, mem, memtest, clear, echo, ls, write, cat, rm, halt\n");
+        print("Commands: help, about, uptime, mem, memtest, paging, clear, echo, ls, write, cat, rm, halt\n");
     } else if (text_equal(line, "about")) {
         print("Tiny OS: a small 32-bit x86 kernel running in protected mode.\n");
         print("Files use TinyFS on the virtual IDE disk and persist across reboots.\n");
@@ -954,6 +1003,8 @@ static void execute_command(char *line) {
         print_memory_info();
     } else if (text_equal(line, "memtest")) {
         test_memory_allocator();
+    } else if (text_equal(line, "paging")) {
+        print_paging_info();
     } else if (text_equal(line, "clear")) {
         terminal_clear();
     } else if (text_equal(line, "echo")) {
@@ -1020,6 +1071,11 @@ void kernel_main(u32 multiboot_magic, u32 multiboot_info) {
     print("Tiny OS booted.\n");
     if (memory_manager_init(multiboot_info)) {
         print("Memory: Multiboot physical page allocator ready.\n");
+        if (paging_init()) {
+            print("Paging: 4 GiB identity map enabled.\n");
+        } else {
+            print("Paging: unavailable; physical paging tables could not be allocated.\n");
+        }
     } else {
         print("Memory: Multiboot memory map unavailable; allocator disabled.\n");
     }
